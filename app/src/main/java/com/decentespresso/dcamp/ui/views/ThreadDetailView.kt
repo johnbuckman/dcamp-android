@@ -46,6 +46,7 @@ import com.decentespresso.dcamp.api.MessageDetail
 import com.decentespresso.dcamp.api.PlainText
 import com.decentespresso.dcamp.api.Boosts
 import com.decentespresso.dcamp.api.Services
+import com.decentespresso.dcamp.api.threadMute
 import com.decentespresso.dcamp.api.SessionStore
 import com.decentespresso.dcamp.api.messageDetail
 import com.decentespresso.dcamp.api.messagePin
@@ -76,6 +77,7 @@ fun ThreadDetailView(messageID: Int, session: SessionStore.State) {
     // finds its comments and scroll position as they were, and doesn't re-jump to first-unread.
     var currentID by rememberRetained("cur") { mutableIntStateOf(messageID) }
     var message by rememberRetained("msg") { mutableStateOf<MessageDetail?>(null) }
+    var muted by rememberRetained("muted") { mutableStateOf<Boolean?>(null) }   // null = older server: no Mute item
     val comments = rememberRetained("comments") { androidx.compose.runtime.mutableStateListOf<Comment>() }
     var lastVisit by rememberRetained("lastVisit") { mutableStateOf<Int?>(null) }
     // Thread whose lastVisit we hold: every `message` fetch (incl. the 3s poll) stamps a new
@@ -134,6 +136,7 @@ fun ThreadDetailView(messageID: Int, session: SessionStore.State) {
                 }
             }
             message = resp.message
+            muted = resp.muted?.let { it == 1 }
             comments.clear(); comments.addAll(resp.comments ?: emptyList())
             if (lastVisitFor != currentID) { lastVisit = lv; lastVisitFor = currentID }   // lv: first response's
             applyCollapse(resp)
@@ -264,7 +267,7 @@ fun ThreadDetailView(messageID: Int, session: SessionStore.State) {
                         }
                     }
                 }; itemCount++
-                item { MessageCard(m, session, onChange = { scope.launch { load() } }, onDeleted = { router.pop() },
+                item { MessageCard(m, session, muted, { muted = it }, onChange = { scope.launch { load() } }, onDeleted = { router.pop() },
                     onEdit = { editMode = ComposeMode.EditThread(m) },
                     onQuote = { quoteInto(m.html, m.author?.id, m.author?.name, "#/message/$currentID") }) }; itemCount++
                 if (visibleComments.isNotEmpty()) {
@@ -339,7 +342,8 @@ fun ThreadDetailView(messageID: Int, session: SessionStore.State) {
 }
 
 @Composable
-private fun MessageCard(m: MessageDetail, session: SessionStore.State, onChange: () -> Unit, onDeleted: () -> Unit,
+private fun MessageCard(m: MessageDetail, session: SessionStore.State, muted: Boolean?, onMuted: (Boolean) -> Unit,
+                        onChange: () -> Unit, onDeleted: () -> Unit,
                         onEdit: () -> Unit, onQuote: () -> Unit) {
     val c = DcampTheme.colors
     val router = LocalRouter.current
@@ -353,7 +357,7 @@ private fun MessageCard(m: MessageDetail, session: SessionStore.State, onChange:
                 }
                 AuthorLine(person = m.author, date = m.createdAt)
             }
-            MessageMenu(m, session, onChange, onDeleted, onEdit, onQuote)
+            MessageMenu(m, session, muted, onMuted, onChange, onDeleted, onEdit, onQuote)
         }
         TranslatableText(original = m.html, translated = m.bodyTr)
         BoostBar("message", m.id, m.boosts ?: Boosts()) { onChange() }
@@ -394,11 +398,13 @@ private fun CommentRow(cm: Comment, session: SessionStore.State, onChange: () ->
 }
 
 @Composable
-private fun MessageMenu(m: MessageDetail, session: SessionStore.State, onChange: () -> Unit, onDeleted: () -> Unit,
+private fun MessageMenu(m: MessageDetail, session: SessionStore.State, muted: Boolean?, onMuted: (Boolean) -> Unit,
+                        onChange: () -> Unit, onDeleted: () -> Unit,
                         onEdit: () -> Unit, onQuote: () -> Unit) {
     val c = DcampTheme.colors
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     var open by remember { mutableStateOf(false) }
     val canModify = m.author?.id != null && (session.me?.id == m.author?.id || session.isAdmin)
     val isProblems = session.boards.firstOrNull { it.id == m.projectId }?.name == "Problems"
@@ -411,6 +417,19 @@ private fun MessageMenu(m: MessageDetail, session: SessionStore.State, onChange:
                 clipboard.setText(AnnotatedString("https://decentespresso.com/support/dcamp/#/message/${m.id}"))
                 open = false
             })
+            if (session.me != null && muted != null) {
+                // Mute: no notifications for this thread and it's left out of your summaries.
+                DropdownMenuItem(text = { Text(if (muted) T("Unmute thread") else T("Mute thread")) }, onClick = {
+                    open = false
+                    scope.launch {
+                        val now = Services.api.threadMute(m.id, !muted)
+                        if (now != null) onMuted(now)
+                        android.widget.Toast.makeText(context,
+                            when (now) { null -> T("Couldn’t change mute. Please try again."); true -> T("Muted: no notifications, and this thread is left out of your summaries."); false -> T("Unmuted.") },
+                            android.widget.Toast.LENGTH_LONG).show()
+                    }
+                })
+            }
             if (session.canPost) {
                 DropdownMenuItem(text = { Text(T("Quote & reply")) }, onClick = { open = false; onQuote() })
             }

@@ -189,6 +189,14 @@ suspend fun DcampApi.chatDelete(id: Int) { runCatching { rawData("chat_delete", 
 
 // MARK: - DM participants
 
+@kotlinx.serialization.Serializable
+data class ThreadMuteRaw(val muted: Int? = null)
+
+/** Mute / unmute a thread (no notifications, left out of summaries). New state, or null on failure. */
+suspend fun DcampApi.threadMute(messageID: Int, mute: Boolean): Boolean? = runCatching {
+    call<ThreadMuteRaw>("thread_mute", mapOf("id" to messageID.toString(), "mute" to if (mute) "1" else "0")).muted == 1
+}.getOrNull()
+
 /** Server `mark_read`: scope all | forums | chat | dm clears those unread counts. False if it failed. */
 suspend fun DcampApi.markRead(scope: String): Boolean = runCatching { rawData("mark_read", mapOf("scope" to scope)) }.isSuccess
 

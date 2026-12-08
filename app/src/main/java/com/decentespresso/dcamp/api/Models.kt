@@ -197,6 +197,7 @@ data class MessageResponse(
     val ok: Boolean? = null,
     val projectName: String? = null,
     val lastVisit: Int? = null,
+    val muted: Int? = null,      // 1 = viewer muted this thread; null on older servers (no Mute item)
     val message: MessageDetail = MessageDetail(),
     val comments: List<Comment>? = null,
     // Long threads (>20 comments) come back COLLAPSED: only the first `head` + last `tail`
