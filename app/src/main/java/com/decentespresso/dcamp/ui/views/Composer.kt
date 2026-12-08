@@ -309,7 +309,7 @@ fun InlineComposer(placeholder: String, model: ComposerModel, draftKey: String? 
     }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
 internal fun ComposerWebView(model: ComposerModel, modifier: Modifier = Modifier) {
     // The page can't detect our theme itself (the window theme is light, so the WebView reports
@@ -332,6 +332,20 @@ internal fun ComposerWebView(model: ComposerModel, modifier: Modifier = Modifier
                     WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, false)
                 addJavascriptInterface(ComposerBridge(model), "AndroidComposer")
                 setOnFocusChangeListener { _, hasFocus -> model.focused = hasFocus }
+                // The inline reply composer sits inside the thread's LazyColumn, which grabbed
+                // every vertical drag: a reply taller than its box couldn't be scrolled by
+                // dragging the text, only by long-pressing and dragging the cursor (Sean
+                // Anderson, dcamp comment 180243). While editing text that overflows, keep the
+                // gesture in the editor; otherwise (not focused, or it all fits) a drag on the
+                // composer still scrolls the thread as before.
+                setOnTouchListener { v, e ->
+                    if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                        val boxDp = v.height / v.resources.displayMetrics.density
+                        val overflows = model.contentHeight + model.toolbarHeight > boxDp + 1
+                        v.parent?.requestDisallowInterceptTouchEvent(model.focused && overflows)
+                    }
+                    false   // the WebView still handles the touch itself
+                }
                 model.ready = false            // fresh page: JS bridge not loaded yet
                 model.resetPage()
                 model.webView = this

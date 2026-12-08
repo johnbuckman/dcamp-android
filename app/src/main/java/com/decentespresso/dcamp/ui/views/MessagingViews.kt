@@ -49,6 +49,7 @@ import com.decentespresso.dcamp.api.DMThread
 import com.decentespresso.dcamp.api.Person
 import com.decentespresso.dcamp.api.PlainText
 import com.decentespresso.dcamp.api.Services
+import com.decentespresso.dcamp.api.markRead
 import com.decentespresso.dcamp.api.SessionStore
 import com.decentespresso.dcamp.ui.Dest
 import com.decentespresso.dcamp.ui.LocalRouter
@@ -157,6 +158,22 @@ fun DMListView(session: SessionStore.State) {
     var loadedFor by rememberRetained("loadedFor") { mutableStateOf<String?>(null) }
     val listState = rememberRetained("list") { androidx.compose.foundation.lazy.LazyListState() }
     var composingNew by remember { mutableStateOf(false) }
+    var confirmMarkAll by remember { mutableStateOf(false) }
+    val markScope = rememberCoroutineScope()
+    if (confirmMarkAll) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmMarkAll = false },
+            title = { Text(T("Mark all your direct messages as read?")) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    confirmMarkAll = false
+                    convos.forEachIndexed { i, cv -> if (cv.unreadCount > 0) convos[i] = cv.copy(unread = 0) }
+                    markScope.launch { Services.api.markRead("dm") }
+                }) { Text(T("Mark all read")) }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmMarkAll = false }) { Text(T("Cancel")) } },
+        )
+    }
 
     suspend fun reload() {
         loading = true
@@ -195,6 +212,10 @@ fun DMListView(session: SessionStore.State) {
         item {
             Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(T("Direct Messages"), fontSize = 22.sp, fontWeight = FontWeight.Black, color = c.ink, modifier = Modifier.weight(1f))
+                if (convos.any { it.unreadCount > 0 }) {
+                    Text("✓ " + T("Mark all read"), color = c.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clickable { confirmMarkAll = true }.padding(end = 14.dp))
+                }
                 Text("✎", color = c.accent, fontSize = 22.sp, modifier = Modifier.clickable { composingNew = true })
             }
         }
@@ -215,7 +236,11 @@ fun DMListView(session: SessionStore.State) {
                 Text(if (query.isEmpty()) T("No messages yet") else T("No matches"), color = c.muted) } }
         } else {
             itemsIndexed(convos) { idx, convo ->
-                DMConversationRow(convo) { router.push(Dest.Dm(convo.id)) }
+                DMConversationRow(convo) {
+                    // Opening it reads it: clear the badge now, not only on the refresh after Back.
+                    if (convo.unreadCount > 0) convos[idx] = convo.copy(unread = 0)
+                    router.push(Dest.Dm(convo.id))
+                }
                 Divider(color = c.line)
                 if (idx == convos.lastIndex && hasMore) LaunchedEffect(convos.size) { loadMore() }
             }

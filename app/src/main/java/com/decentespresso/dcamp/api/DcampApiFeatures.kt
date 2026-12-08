@@ -189,6 +189,9 @@ suspend fun DcampApi.chatDelete(id: Int) { runCatching { rawData("chat_delete", 
 
 // MARK: - DM participants
 
+/** Server `mark_read`: scope all | forums | chat | dm clears those unread counts. False if it failed. */
+suspend fun DcampApi.markRead(scope: String): Boolean = runCatching { rawData("mark_read", mapOf("scope" to scope)) }.isSuccess
+
 suspend fun DcampApi.dmArchive(convoID: Int) { runCatching { rawData("dm_archive", mapOf("convo" to convoID.toString())) } }
 
 suspend fun DcampApi.dmRemove(convoID: Int, personID: Int) {

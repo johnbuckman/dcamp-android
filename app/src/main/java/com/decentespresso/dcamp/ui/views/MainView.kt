@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.decentespresso.dcamp.api.Board
 import com.decentespresso.dcamp.api.Services
+import com.decentespresso.dcamp.api.markRead
 import com.decentespresso.dcamp.api.SessionStore
 import com.decentespresso.dcamp.ui.Dest
 import com.decentespresso.dcamp.ui.LocalRouter
@@ -274,6 +275,22 @@ private fun AboutDialog(onDismiss: () -> Unit) {
 @Composable
 private fun ForumsHomeView(session: SessionStore, state: SessionStore.State) {
     val c = DcampTheme.colors
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var confirmMarkAll by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    if (confirmMarkAll) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmMarkAll = false },
+            title = { Text(T("Mark everything as read?")) },
+            text = { Text(T("This clears the unread counts on every forum, the chat room, your direct messages and the bell.")) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    confirmMarkAll = false
+                    scope.launch { com.decentespresso.dcamp.api.Services.api.markRead("all"); session.refresh() }
+                }) { Text(T("Mark all read")) }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmMarkAll = false }) { Text(T("Cancel")) } },
+        )
+    }
     DcampPull(onRefresh = { session.refresh() }) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 240.dp),
@@ -283,9 +300,14 @@ private fun ForumsHomeView(session: SessionStore, state: SessionStore.State) {
         modifier = Modifier.fillMaxSize().background(c.bg),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Column {
-                Text(T("Forums"), fontSize = 32.sp, fontWeight = FontWeight.Black, color = c.ink)
-                Text("${T("Forums")}: ${state.boards.size}", fontSize = 15.sp, color = c.muted)
+            Row(verticalAlignment = Alignment.Bottom) {
+                Column(Modifier.weight(1f)) {
+                    Text(T("Forums"), fontSize = 32.sp, fontWeight = FontWeight.Black, color = c.ink)
+                    Text("${T("Forums")}: ${state.boards.size}", fontSize = 15.sp, color = c.muted)
+                }
+                // Clears the unread counts on every forum, the Chat Room, DMs and the bell.
+                Text("✓ " + T("Mark all read"), color = c.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable { confirmMarkAll = true }.padding(6.dp))
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) { SummarizeBar(SummaryKind.Home) }
