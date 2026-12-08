@@ -223,7 +223,7 @@ class DcampApi(private val tokenStore: TokenStore) {
         return r.id ?: throw ApiException(r.error ?: "Couldn’t start conversation")
     }
 
-    suspend fun dmUnread(): Int = try { call<DMUnreadRaw>("dm_unread").unread ?: 0 } catch (_: Exception) { 0 }
+    suspend fun dmUnread(): Int = try { call<DMUnreadRaw>("dm_unread").let { it.new ?: it.unread ?: 0 } } catch (_: Exception) { 0 }
 
     suspend fun pingRecipients(query: String): List<Recipient> =
         call<RecipientsResult>("ping_recipients", mapOf("q" to query)).recipients

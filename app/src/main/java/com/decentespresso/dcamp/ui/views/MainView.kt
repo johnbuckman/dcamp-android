@@ -294,6 +294,11 @@ private fun AboutDialog(onDismiss: () -> Unit) {
 @Composable
 private fun ForumsHomeView(session: SessionStore, state: SessionStore.State) {
     val c = DcampTheme.colors
+    // DM card pip: DMs since you last opened the inbox (dm_unread "new"; same number as
+    // the web and iOS). Re-read whenever home appears, since opening the inbox resets it;
+    // the bootstrap's ping_unread (same count) shows until it answers.
+    var dmNew by androidx.compose.runtime.remember(state.pingUnread) { androidx.compose.runtime.mutableIntStateOf(state.pingUnread) }
+    androidx.compose.runtime.LaunchedEffect(state.pingUnread) { dmNew = com.decentespresso.dcamp.api.Services.api.dmUnread() }
     DcampPull(onRefresh = { session.refresh() }) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 240.dp),
@@ -317,7 +322,8 @@ private fun ForumsHomeView(session: SessionStore, state: SessionStore.State) {
                 T("Live community chat for Decent espresso owners."), badge = state.chatUnread)
         }
         item {
-            OtherCard(Icons.Filled.Email, Color(0xFF8C5CDB), T("Direct Messages"), T("Private conversations."))
+            OtherCard(Icons.Filled.Email, Color(0xFF8C5CDB), T("Direct Messages"), T("Private conversations."),
+                badge = dmNew)
         }
         if (state.showRegions || state.showRoasters) {
             item {

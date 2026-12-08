@@ -506,7 +506,7 @@ data class SavedFilter(
 data class DMThreadListRaw(val conversations: List<DMConversation> = emptyList(), val hasMore: Int? = null)
 
 @Serializable
-data class DMUnreadRaw(val unread: Int? = null)
+data class DMUnreadRaw(val unread: Int? = null, val new: Int? = null)   // new = DMs since you last opened the inbox
 
 @Serializable
 data class MentionSearchRaw(val people: List<Person>? = null, val results: List<Person>? = null)
