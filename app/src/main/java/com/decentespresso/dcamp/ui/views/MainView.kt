@@ -221,14 +221,33 @@ private fun TopBar(session: SessionStore, state: SessionStore.State, showBack: B
             }
         }
         Spacer(Modifier.width(14.dp))
-        // Account menu, like the web's picture menu: My settings, Check for update, About.
+        // Account menu, like the web's picture menu: My settings, Mark all read, Check for update, About.
         var accountMenu by remember { androidx.compose.runtime.mutableStateOf(false) }
         var showAbout by remember { androidx.compose.runtime.mutableStateOf(false) }
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        var confirmMarkAll by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+        if (confirmMarkAll) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { confirmMarkAll = false },
+                title = { Text(T("Mark everything as read?")) },
+                text = { Text(T("This clears the unread counts on every forum, the chat room, your direct messages and the bell.")) },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = {
+                        confirmMarkAll = false
+                        scope.launch { com.decentespresso.dcamp.api.Services.api.markRead("all"); session.refresh() }
+                    }) { Text(T("Mark all read")) }
+                },
+                dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmMarkAll = false }) { Text(T("Cancel")) } },
+            )
+        }
+
         Box {
             Avatar(person = state.me, size = 28.dp, onClick = { accountMenu = true })
             androidx.compose.material3.DropdownMenu(expanded = accountMenu, onDismissRequest = { accountMenu = false }) {
                 androidx.compose.material3.DropdownMenuItem(text = { Text(T("My settings")) },
                     onClick = { accountMenu = false; router.push(Dest.Settings) })
+                androidx.compose.material3.DropdownMenuItem(text = { Text(T("Mark all read")) },
+                    onClick = { accountMenu = false; confirmMarkAll = true })
                 androidx.compose.material3.DropdownMenuItem(text = { Text(T("Check for update")) },
                     onClick = { accountMenu = false; com.decentespresso.dcamp.api.Updater.manualRequests.value++ })
                 androidx.compose.material3.DropdownMenuItem(text = { Text(T("About")) },
@@ -275,22 +294,6 @@ private fun AboutDialog(onDismiss: () -> Unit) {
 @Composable
 private fun ForumsHomeView(session: SessionStore, state: SessionStore.State) {
     val c = DcampTheme.colors
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var confirmMarkAll by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    if (confirmMarkAll) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { confirmMarkAll = false },
-            title = { Text(T("Mark everything as read?")) },
-            text = { Text(T("This clears the unread counts on every forum, the chat room, your direct messages and the bell.")) },
-            confirmButton = {
-                androidx.compose.material3.TextButton(onClick = {
-                    confirmMarkAll = false
-                    scope.launch { com.decentespresso.dcamp.api.Services.api.markRead("all"); session.refresh() }
-                }) { Text(T("Mark all read")) }
-            },
-            dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmMarkAll = false }) { Text(T("Cancel")) } },
-        )
-    }
     DcampPull(onRefresh = { session.refresh() }) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 240.dp),
@@ -300,15 +303,7 @@ private fun ForumsHomeView(session: SessionStore, state: SessionStore.State) {
         modifier = Modifier.fillMaxSize().background(c.bg),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Column(Modifier.weight(1f)) {
-                    Text(T("Forums"), fontSize = 32.sp, fontWeight = FontWeight.Black, color = c.ink)
-                    Text("${T("Forums")}: ${state.boards.size}", fontSize = 15.sp, color = c.muted)
-                }
-                // Clears the unread counts on every forum, the Chat Room, DMs and the bell.
-                Text("✓ " + T("Mark all read"), color = c.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable { confirmMarkAll = true }.padding(6.dp))
-            }
+            Text(T("Forums"), fontSize = 32.sp, fontWeight = FontWeight.Black, color = c.ink)
         }
         item(span = { GridItemSpan(maxLineSpan) }) { SummarizeBar(SummaryKind.Home) }
         items(state.boards, key = { it.id }) { board ->

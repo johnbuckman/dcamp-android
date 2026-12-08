@@ -119,7 +119,6 @@ fun SummarizeBar(kind: SummaryKind) {
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("✨", fontSize = 16.sp)
             Box {
                 Row(Modifier.background(c.panel, CircleShape).border(1.dp, c.lineStrong, CircleShape)
                     .clickable { menuOpen = true }.padding(horizontal = 10.dp, vertical = 6.dp),

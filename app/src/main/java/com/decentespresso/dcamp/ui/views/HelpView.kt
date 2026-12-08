@@ -77,7 +77,7 @@ fun HelpView() {
             T("Mute someone to hide their messages, comments, chat and DMs, and stop their notifications."),
             T("Report someone to the moderators."))),
         HelpSection(Icons.Filled.Summarize, T("Summaries"), listOf(
-            T("Tap ✨ Summarize on the home, a forum, a thread, or chat for an AI digest."),
+            T("Tap Summarize on the home, a forum, a thread, or chat for an AI digest."),
             T("Choose how far back — since your last visit or a number of days."),
             T("The home summary highlights where you were mentioned."),
             T("Get summaries by email daily, weekly, or monthly, and email yourself a sample."))),
