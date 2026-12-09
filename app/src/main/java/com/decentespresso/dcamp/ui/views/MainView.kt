@@ -79,6 +79,7 @@ fun MainView(session: SessionStore, state: SessionStore.State) {
     val router = remember { Router() }
     val forumFilter = remember { com.decentespresso.dcamp.ui.ForumFilterStore() }
     val summaryPin = remember { SummaryPin() }
+    val newStore = remember { com.decentespresso.dcamp.ui.NewForYouStore() }
     val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val online by com.decentespresso.dcamp.api.Services.connectivity.isOnline.collectAsState()
@@ -129,7 +130,8 @@ fun MainView(session: SessionStore, state: SessionStore.State) {
 
     androidx.compose.runtime.CompositionLocalProvider(LocalRouter provides router,
         com.decentespresso.dcamp.ui.LocalForumFilter provides forumFilter,
-        LocalSummaryPin provides summaryPin) {
+        LocalSummaryPin provides summaryPin,
+        com.decentespresso.dcamp.ui.LocalNewForYou provides newStore) {
         // Edge-to-edge is enforced on Android 15+, so the manifest's adjustResize no longer
         // shrinks the window for the keyboard: pad for the nav bar + IME ourselves, or the
         // keyboard covers the chat/DM/comment composers.
@@ -145,7 +147,10 @@ fun MainView(session: SessionStore, state: SessionStore.State) {
             }
             Row(Modifier.fillMaxSize()) {
                 if (wide && summaryPin.visible) {
-                    Box(Modifier.width(340.dp).fillMaxSize()) { SummarySidebarView(summaryPin) }
+                    Box(Modifier.width(340.dp).fillMaxSize()) {
+                        if (summaryPin.newForYou) NewForYouSidebarView(newStore) { summaryPin.clear() }
+                        else SummarySidebarView(summaryPin)
+                    }
                     androidx.compose.material3.Divider(Modifier.fillMaxHeight().width(1.dp), color = c.line)
                 }
             Box(Modifier.weight(1f).fillMaxSize()) {
@@ -170,6 +175,7 @@ fun MainView(session: SessionStore, state: SessionStore.State) {
                     Dest.Settings -> SettingsView(session, state)
                     Dest.EmailSummaries -> EmailSummariesView(state)
                     Dest.Help -> HelpView()
+                    Dest.Reactions -> ReactionsView()
                 }
                 }
                 }
@@ -181,6 +187,17 @@ fun MainView(session: SessionStore, state: SessionStore.State) {
             scope.launch { session.refresh() }
         })
         UpdateGate()
+        newStore.actionError?.let { err ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { newStore.actionError = null },
+                containerColor = c.panel,
+                title = { Text(T("Couldn't mark as read"), color = c.ink) },
+                text = { Text(err, color = c.inkSoft) },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = { newStore.actionError = null }) { Text(T("OK"), color = c.accent) }
+                },
+            )
+        }
         }
     }
 
@@ -195,6 +212,7 @@ fun MainView(session: SessionStore, state: SessionStore.State) {
 @Composable
 private fun TopBar(session: SessionStore, state: SessionStore.State, showBack: Boolean, onBack: () -> Unit) {
     val c = DcampTheme.colors
+    val newStore = com.decentespresso.dcamp.ui.LocalNewForYou.current
     Row(
         Modifier.fillMaxWidth().background(c.bg).statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -234,7 +252,13 @@ private fun TopBar(session: SessionStore, state: SessionStore.State, showBack: B
                 confirmButton = {
                     androidx.compose.material3.TextButton(onClick = {
                         confirmMarkAll = false
-                        scope.launch { com.decentespresso.dcamp.api.Services.api.markRead("all"); session.refresh() }
+                        scope.launch {
+                            com.decentespresso.dcamp.api.Services.api.markRead("all")
+                            // mark_read doesn't move New's topic read state: mark it through a fresh snapshot
+                            runCatching { newStore.markEverything() }
+                            session.refresh()
+                            newStore.refreshCount()
+                        }
                     }) { Text(T("Mark all read")) }
                 },
                 dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmMarkAll = false }) { Text(T("Cancel")) } },
@@ -299,8 +323,20 @@ private fun ForumsHomeView(session: SessionStore, state: SessionStore.State) {
     // the bootstrap's ping_unread (same count) shows until it answers.
     var dmNew by androidx.compose.runtime.remember(state.pingUnread) { androidx.compose.runtime.mutableIntStateOf(state.pingUnread) }
     androidx.compose.runtime.LaunchedEffect(state.pingUnread) { dmNew = com.decentespresso.dcamp.api.Services.api.dmUnread() }
-    DcampPull(onRefresh = { session.refresh() }) {
+    // New (#11): the pill's count is re-read whenever home appears and on pull to refresh,
+    // never on a timer. The list's open/closed state survives a trip into a row and back.
+    val newStore = com.decentespresso.dcamp.ui.LocalNewForYou.current
+    val summaryPin = LocalSummaryPin.current
+    var newExpanded by com.decentespresso.dcamp.ui.rememberRetained("newExpanded") { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { newStore.refreshCount() }
+    val gridState = com.decentespresso.dcamp.ui.rememberRetained("grid") { androidx.compose.foundation.lazy.grid.LazyGridState() }
+    DcampPull(onRefresh = {
+        session.refresh()
+        if (newExpanded) newStore.load()
+        newStore.refreshCount()
+    }) {
     LazyVerticalGrid(
+        state = gridState,
         columns = GridCells.Adaptive(minSize = 240.dp),
         contentPadding = PaddingValues(18.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -310,7 +346,19 @@ private fun ForumsHomeView(session: SessionStore, state: SessionStore.State) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Text(T("Forums"), fontSize = 32.sp, fontWeight = FontWeight.Black, color = c.ink)
         }
-        item(span = { GridItemSpan(maxLineSpan) }) { SummarizeBar(SummaryKind.Home) }
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            SummarizeBar(SummaryKind.Home, trailing = {
+                NewPill(newStore.count, newExpanded) { newExpanded = !newExpanded }
+            })
+        }
+        if (newExpanded) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "new-inline") {
+                NewForYouInlinePanel(newStore) {
+                    summaryPin.kind = null; summaryPin.newForYou = true
+                    newExpanded = false
+                }
+            }
+        }
         items(state.boards, key = { it.id }) { board ->
             ForumCard(board)
         }

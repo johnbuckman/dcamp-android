@@ -22,6 +22,8 @@ sealed class Dest {
     data object Settings : Dest()
     data object EmailSummaries : Dest()
     data object Help : Dest()
+    /** Reactions on your posts (`reactions_feed`), opened from New's roundup row. */
+    data object Reactions : Dest()
 }
 
 /**
@@ -44,13 +46,19 @@ class Router {
 
     fun open(routeToken: String?) {
         val pid = DcampRoute.personID(routeToken)
-        val mid = DcampRoute.messageID(routeToken)
-        val dm = DcampRoute.dmID(routeToken)
-        when {
-            pid != null -> personID = pid
-            mid != null -> push(Dest.Thread(mid))
-            dm != null -> push(Dest.Dm(dm))
-        }
+        if (pid != null) { personID = pid; return }
+        destFor(routeToken)?.let { push(it) }
+    }
+
+    /** The screen a dcamp route opens ("#/message/1?c=2", "#/pings/5", "#/chat", "/reactions"),
+     *  or null (a person card or an unknown route). */
+    fun destFor(routeToken: String?): Dest? {
+        val r = routeToken ?: return null
+        DcampRoute.messageID(r)?.let { return Dest.Thread(it) }
+        DcampRoute.dmID(r)?.let { return Dest.Dm(it) }
+        if (r.contains("/reactions")) return Dest.Reactions
+        if (r.contains("chat")) return Dest.Chat
+        return null
     }
 }
 

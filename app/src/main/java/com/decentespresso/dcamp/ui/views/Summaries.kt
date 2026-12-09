@@ -71,8 +71,10 @@ class SummaryPin {
     var kind by mutableStateOf<SummaryKind?>(null)
     var days by mutableStateOf(7)
     var title by mutableStateOf("Summary")
-    val visible: Boolean get() = kind != null
-    fun clear() { kind = null }
+    /** New docked in the side panel instead of a summary (New's "Show in sidebar"). */
+    var newForYou by mutableStateOf(false)
+    val visible: Boolean get() = kind != null || newForYou
+    fun clear() { kind = null; newForYou = false }
 }
 
 val LocalSummaryPin = androidx.compose.runtime.staticCompositionLocalOf { SummaryPin() }
@@ -102,7 +104,7 @@ private fun daysLabel(d: Int): String = T(if (d == 1) "past {n} day" else "past 
 
 /** ✨ Summarize bar: pick a window, hit Summarize, the AI summary expands inline. */
 @Composable
-fun SummarizeBar(kind: SummaryKind) {
+fun SummarizeBar(kind: SummaryKind, trailing: (@Composable () -> Unit)? = null) {
     val c = DcampTheme.colors
     val scope = rememberCoroutineScope()
     var days by remember { mutableIntStateOf(7) }
@@ -118,8 +120,11 @@ fun SummarizeBar(kind: SummaryKind) {
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box {
+        // Wraps on a narrow phone, so a trailing control (home's New pill) never gets clipped.
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.align(Alignment.CenterVertically)) {
                 Row(Modifier.background(c.panel, CircleShape).border(1.dp, c.lineStrong, CircleShape)
                     .clickable { menuOpen = true }.padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -134,16 +139,16 @@ fun SummarizeBar(kind: SummaryKind) {
                     }
                 }
             }
-            DCPrimaryButton(onClick = { if (expanded) expanded = false else { expanded = true; reload() } }) {
+            DCPrimaryButton(modifier = Modifier.align(Alignment.CenterVertically), onClick = { if (expanded) expanded = false else { expanded = true; reload() } }) {
                 Text(if (expanded) T("Hide") else T("Summarize"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
             }
+            if (trailing != null) Box(Modifier.align(Alignment.CenterVertically)) { trailing() }
             val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
             val pin = LocalSummaryPin.current
             if (expanded && wide) {
                 Text("⇤ ${T("Show in sidebar")}", color = c.link, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable { pin.kind = kind; pin.days = days; pin.title = kind.label(); expanded = false })
+                    modifier = Modifier.align(Alignment.CenterVertically).clickable { pin.newForYou = false; pin.kind = kind; pin.days = days; pin.title = kind.label(); expanded = false })
             }
-            Spacer(Modifier.weight(1f))
         }
 
         if (expanded) {
