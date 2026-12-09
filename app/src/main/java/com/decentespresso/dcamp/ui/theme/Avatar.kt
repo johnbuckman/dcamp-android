@@ -26,7 +26,13 @@ fun Avatar(
     size: Dp = 36.dp,
     onClick: (() -> Unit)? = null,
 ) {
-    val url = person?.avatarUrl
+    // 200 px = the web's dcScale(av, 200): a tiny cached .avif instead of the uploaded
+    // original (often a multi-MB phone photo) for a 36 dp circle.  The resizer always
+    // answers AVIF, which Android only decodes from 12 (API 31), so older phones keep
+    // loading the original.
+    val url = person?.avatarUrl?.let {
+        if (android.os.Build.VERSION.SDK_INT >= 31) com.decentespresso.dcamp.api.AppConfig.scaledImageUrl(it, 200) else it
+    }
     var mod = Modifier.size(size).clip(CircleShape)
     if (onClick != null && (person?.id ?: 0) > 0) mod = mod.clickable { onClick() }
 
