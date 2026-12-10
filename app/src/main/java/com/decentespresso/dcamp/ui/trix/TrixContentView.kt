@@ -225,7 +225,7 @@ private fun YouTubeCard(id: String) {
     }
 }
 
-/** Inline content image (width-capped .avif) that opens a full-screen pinch-zoom viewer on tap. */
+/** Inline content image (a width-capped .avif on Android 12+, else the original) that opens a full-screen pinch-zoom viewer on tap. */
 @Composable
 private fun ZoomableTrixImage(url: String) {
     val c = DcampTheme.colors

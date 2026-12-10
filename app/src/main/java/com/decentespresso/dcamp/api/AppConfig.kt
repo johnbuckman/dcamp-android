@@ -103,9 +103,12 @@ object AppConfig {
      * Route our own hosted raster images through the on-demand resizer
      * (/support/dcamp/img?src=…&w=…). Mirrors the web's dcScale / iOS scaledImageURL:
      * only our own attachment/avatar tree and only resizable raster extensions; foreign
-     * URLs and non-raster files are returned unchanged.
+     * URLs and non-raster files are returned unchanged. The resizer always answers
+     * AVIF, which Android decodes only from 12 (SDK 31), so older phones keep the
+     * original: asking first only cost them a failed download before the fallback.
      */
     fun scaledImageUrl(url: String, width: Int = 800): String {
+        if (android.os.Build.VERSION.SDK_INT < 31) return url
         val uri = try { url.toUri() } catch (e: Exception) { return url }
         val path = uri.path ?: return url
         if (!path.startsWith("/support/dcamp/attachments/") && !path.startsWith("/support/dcamp/avatars/")) return url

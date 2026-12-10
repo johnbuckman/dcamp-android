@@ -31,7 +31,7 @@ fun Avatar(
     // answers AVIF, which Android only decodes from 12 (API 31), so older phones keep
     // loading the original.
     val url = person?.avatarUrl?.let {
-        if (android.os.Build.VERSION.SDK_INT >= 31) com.decentespresso.dcamp.api.AppConfig.scaledImageUrl(it, 200) else it
+        com.decentespresso.dcamp.api.AppConfig.scaledImageUrl(it, 200)
     }
     var mod = Modifier.size(size).clip(CircleShape)
     if (onClick != null && (person?.id ?: 0) > 0) mod = mod.clickable { onClick() }
