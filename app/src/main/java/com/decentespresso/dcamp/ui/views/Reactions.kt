@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -60,27 +59,36 @@ fun BoostBar(type: String, id: Int, boosts: Boosts, onChange: suspend () -> Unit
     }
 
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // A reaction people left is plain emoji, shown once per person (two hearts = ❤️❤️),
+        // not a pill with a count: a pill reads as a button (John, 2026-12-10; web and iOS
+        // match). Past BOOST_RUN_MAX copies the rest is "+N"; a text note shows once, "×N".
         boosts.list.forEach { b ->
-            val mine = b.content == boosts.mine
+            val isText = b.display.any { it.isLetterOrDigit() }
+            val n = maxOf(b.count, 1)
             Row(
                 Modifier
-                    .background(if (mine) c.accent.copy(alpha = 0.15f) else c.panel, CircleShape)
-                    .border(1.dp, if (mine) c.accent.copy(alpha = 0.5f) else c.lineStrong, CircleShape)
                     .clickable { toggle(b.content) }
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                    .padding(horizontal = 2.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Text(b.display, fontSize = 14.sp)
-                Text("${b.count}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.inkSoft)
+                if (isText) Text(b.display, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = c.ink, maxLines = 1)
+                else Text(b.display.repeat(minOf(n, BOOST_RUN_MAX)), fontSize = 15.sp, maxLines = 1)
+                val extra = when {
+                    isText && n > 1 -> "×$n"
+                    !isText && n > BOOST_RUN_MAX -> "+${n - BOOST_RUN_MAX}"
+                    else -> null
+                }
+                if (extra != null) Text(extra, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.inkSoft)
             }
         }
+        // The add button is the only boxed thing in the row, because it is a button.
         Box(
-            Modifier.size(28.dp).background(c.panel, CircleShape).border(1.dp, c.lineStrong, CircleShape)
-                .clickable { picking = true },
+            Modifier.height(26.dp).background(c.panel, CircleShape).border(1.dp, c.lineStrong, CircleShape)
+                .clickable { picking = true }.padding(horizontal = 9.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Filled.EmojiEmotions, contentDescription = "Add reaction", tint = c.muted, modifier = Modifier.size(15.dp))
+            Text("😊+", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = c.muted)
         }
     }
 
@@ -106,6 +114,8 @@ private val emojiCategories: List<Pair<String, List<Pair<String, String>>>> = li
     "Symbols" to listOf("❌" to "x no wrong", "❓" to "question", "❗" to "exclaim important", "➕" to "plus add",
         "♻️" to "recycle", "⚠️" to "warning", "🔔" to "bell notify", "💬" to "comment chat", "🏆" to "trophy win"),
 )
+
+private const val BOOST_RUN_MAX = 8
 
 @Composable
 private fun EmojiPicker(onDismiss: () -> Unit, onPick: (String) -> Unit) {
