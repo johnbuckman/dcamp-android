@@ -28,15 +28,16 @@ object TrixParser {
         while (node != null) {
             val (tag, inner, attrs) = node
             when (tag) {
-                "p" -> {
-                    val img = firstImageURL(inner)
-                    val vid = firstVideoURL(inner, attrs)
-                    val yt = youtubeID(inner, attrs)
+                "p", "div" -> {
+                    // A whole-element embed (its attrs mark a video / YouTube) is one media
+                    // block. Otherwise text and media are split IN ORDER: Trix keeps a post's
+                    // text and its photos in ONE <div>, which used to collapse to just the
+                    // first photo, dropping every word and every other photo (as iOS v1.19).
+                    val embed = if (isEmbedElement(attrs)) mediaBlock(inner, attrs) else null
                     when {
-                        img != null -> blocks.add(TrixBlock.Image(img))
-                        vid != null -> blocks.add(TrixBlock.Video(vid))
-                        yt != null -> blocks.add(TrixBlock.YouTube(yt))
-                        else -> if (hasText(inner)) blocks.add(TrixBlock.Paragraph(inner))
+                        embed != null -> blocks.add(embed)
+                        tag == "div" && wrapperRe.containsMatchIn(inner) -> blocks.addAll(parse(inner))
+                        else -> blocks.addAll(splitMixed(inner))
                     }
                 }
                 "h1", "h2", "h3" -> blocks.add(TrixBlock.Heading(inner, tag.drop(1).toIntOrNull() ?: 2))
@@ -45,16 +46,11 @@ object TrixParser {
                     if (items.isNotEmpty()) blocks.add(TrixBlock.ListBlock(items, tag == "ol"))
                 }
                 "blockquote" -> blocks.add(TrixBlock.Quote(parse(inner)))
-                "figure", "div" -> {
-                    val img = firstImageURL(inner)
-                    val vid = firstVideoURL(inner, attrs)
-                    val yt = youtubeID(inner, attrs)
+                "figure" -> {
+                    val m = mediaBlock(inner, attrs)
                     when {
-                        inner.contains("<hr", ignoreCase = true) -> blocks.add(TrixBlock.Rule)
-                        img != null -> blocks.add(TrixBlock.Image(img))
-                        vid != null -> blocks.add(TrixBlock.Video(vid))
-                        yt != null -> blocks.add(TrixBlock.YouTube(yt))
-                        else -> if (hasText(inner)) blocks.add(TrixBlock.Paragraph(inner))
+                        m != null -> blocks.add(m)
+                        hasText(inner) -> blocks.add(TrixBlock.Paragraph(inner))   // e.g. a file attachment's link
                     }
                 }
                 "table" -> {
@@ -70,6 +66,61 @@ object TrixParser {
         }
         if (blocks.isEmpty() && hasText(html)) blocks.add(TrixBlock.Paragraph(html))
         return blocks
+    }
+
+    /** A div whose children are blocks: parse them, don't treat it as one paragraph. */
+    private val wrapperRe = Regex("<(div|p|ul|ol|h[1-3]|blockquote|table)\\b", RegexOption.IGNORE_CASE)
+
+    private val vidExt = "mov|mp4|m4v|m2ts|mts|webm|avi|mkv|3gp|wmv|flv"
+    private val vidHrefRe = Regex("<a[^>]+href=\"([^\"]+\\.(?:$vidExt)(?:\\?[^\"]*)?)\"", RegexOption.IGNORE_CASE)
+
+    /** A figure / image / rule / video / YouTube element inside a text block. Figures and
+     *  anchors run to their FIRST close (they don't nest in Trix or Basecamp output). */
+    private val mediaElementRe = Regex(
+        "<figure\\b[^>]*>.*?</figure>" +
+            "|<a\\b[^>]*(?:dc-youtube|dc-embed|data-yt=|youtube\\.com/|youtu\\.be/)[^>]*>.*?</a>" +
+            "|<a\\b[^>]*href=\"[^\"]+\\.(?:$vidExt)(?:\\?[^\"]*)?\"[^>]*>.*?</a>" +
+            "|<iframe\\b[^>]*>(?:.*?</iframe>)?" +
+            "|<img\\b[^>]*>|<hr\\b[^>]*>",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+
+    /** The element's own attrs mark it as ONE embed (offloaded YouTube / Trix video). */
+    private fun isEmbedElement(attrs: String): Boolean =
+        listOf("dc-youtube", "data-yt=", "data-trix-content-type=\"video").any { attrs.contains(it, ignoreCase = true) }
+
+    /** A block's inner HTML → its text and media blocks, in document order. */
+    private fun splitMixed(inner: String): List<TrixBlock> {
+        val out = mutableListOf<TrixBlock>()
+        fun text(t: String) { if (hasText(t)) out.add(TrixBlock.Paragraph(t.trim().removeSuffix("<br>"))) }
+        var last = 0
+        for (m in mediaElementRe.findAll(inner)) {
+            if (m.range.first > last) text(inner.substring(last, m.range.first))
+            val el = m.value
+            if (isBareYouTubeLink(el)) text(el)
+            else mediaBlock(el, "")?.let { out.add(it) } ?: text(el)   // a file attachment keeps its link text
+            last = m.range.last + 1
+        }
+        if (last < inner.length) text(inner.substring(last))
+        return out
+    }
+
+    /** The web's embed rule: a YouTube link whose visible text is just its URL stays a link. */
+    private fun isBareYouTubeLink(el: String): Boolean {
+        if (!el.startsWith("<a", ignoreCase = true)) return false
+        if (listOf("dc-youtube", "dc-embed", "data-yt=").any { el.contains(it) }) return false
+        return Regex("^https?://\\S+$", RegexOption.IGNORE_CASE).matches(com.decentespresso.dcamp.api.PlainText.strip(el).trim())
+    }
+
+    /** The media block for one element (or a whole figure's inner HTML), if any. */
+    private fun mediaBlock(html: String, attrs: String): TrixBlock? {
+        if (Regex("^\\s*<hr\\b", RegexOption.IGNORE_CASE).containsMatchIn(html)) return TrixBlock.Rule
+        if (isEmbedElement(attrs) || isEmbedElement(html.substringBefore('>'))) youtubeID(html, attrs)?.let { return TrixBlock.YouTube(it) }
+        firstImageURL(html)?.let { return TrixBlock.Image(it) }
+        firstVideoURL(html, attrs)?.let { return TrixBlock.Video(it) }
+        youtubeID(html, attrs)?.let { return TrixBlock.YouTube(it) }
+        if (html.contains("<hr", ignoreCase = true)) return TrixBlock.Rule   // <figure><hr></figure>
+        return null
     }
 
     private fun hasText(inner: String): Boolean =
@@ -96,8 +147,6 @@ object TrixParser {
     // (<figure data-trix-content-type="video/…"><a href="…/attachments/u…/clip.mov">)
     // or a Basecamp-imported one (<a class="dc-file" href="…/clip.mp4" download>).
     // Videos already offloaded to YouTube arrive as YouTube blocks (handled above).
-    private val vidExt = "mov|mp4|m4v|m2ts|mts|webm|avi|mkv|3gp|wmv|flv"
-    private val vidHrefRe = Regex("<a[^>]+href=\"([^\"]+\\.(?:$vidExt)(?:\\?[^\"]*)?)\"", RegexOption.IGNORE_CASE)
     private val anyHrefRe = Regex("href=\"([^\"]+)\"", RegexOption.IGNORE_CASE)
     private fun firstVideoURL(html: String, attrs: String): String? {
         vidHrefRe.find(html)?.groupValues?.get(1)?.let { return AppConfig.absUrl(it) }
@@ -128,15 +177,19 @@ private class BlockScanner(private val s: String) {
     data class Node(val tag: String, val inner: String, val attrs: String)
 
     fun next(): Node? {
+        val looseStart = i
         while (i < s.length) {
             val lt = s.indexOf('<', i)
-            if (lt < 0) { i = s.length; return null }
+            if (lt < 0) { i = s.length; break }
             val gt = s.indexOf('>', lt)
-            if (gt < 0) { i = s.length; return null }
+            if (gt < 0) { i = s.length; break }
             val tagContent = s.substring(lt + 1, gt)
-            i = gt + 1
             val tag = tagName(tagContent)
-            if (tag !in blockTags) continue
+            if (tagContent.startsWith("/") || tag !in blockTags) { i = gt + 1; continue }   // inline: loose content
+            // Loose inline content before this block (DM "text<br><br>text", or text
+            // before a <div>) is its own paragraph: emit it first, rescan the tag next call.
+            looseContent(looseStart, lt)?.let { i = lt; return Node("p", it, "") }
+            i = gt + 1
             val attrs = tagContent
 
             if (tag == "hr" || tag == "img" || tagContent.endsWith("/")) {
@@ -149,14 +202,21 @@ private class BlockScanner(private val s: String) {
                 return Node(tag, inner, attrs)
             }
             var end = cr
-            if (tag == "blockquote" || tag == "ul" || tag == "ol" || tag == "table") {
+            // Nestable tags take the BALANCED close: a nested <div> used to end its parent early.
+            if (tag == "blockquote" || tag == "ul" || tag == "ol" || tag == "table" || tag == "div") {
                 end = lastBalancedClose("<$tag", close, i) ?: cr
             }
             val inner = s.substring(i, end)
             i = end + close.length
             return Node(tag, inner, attrs)
         }
-        return null
+        return looseContent(looseStart, s.length)?.let { Node("p", it, "") }   // trailing loose content
+    }
+
+    private fun looseContent(from: Int, to: Int): String? {
+        if (to <= from) return null
+        val seg = s.substring(from, to)
+        return if (seg.isBlank()) null else seg
     }
 
     private fun lastBalancedClose(open: String, close: String, start: Int): Int? {
