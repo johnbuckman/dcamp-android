@@ -50,6 +50,8 @@ import com.decentespresso.dcamp.ui.theme.Avatar
 import com.decentespresso.dcamp.ui.theme.DcampTheme
 import com.decentespresso.dcamp.ui.theme.ThemeMode
 import com.decentespresso.dcamp.ui.theme.ThemeState
+import com.decentespresso.dcamp.ui.theme.TextSize
+import com.decentespresso.dcamp.ui.theme.TextSizeState
 import kotlinx.coroutines.launch
 
 private val notifKinds = listOf(
@@ -139,6 +141,23 @@ fun SettingsView(session: SessionStore, state: SessionStore.State) {
             SegmentedControl(ThemeMode.entries.map { it to T(it.label) }, ThemeState.mode) { m ->
                 ThemeState.mode = m; AppConfig.themeRaw = m.serverValue
                 scope.launch { Services.api.uiPrefsSave("dcamp_theme", m.serverValue) }
+            }
+        }
+
+        SettingsSection(T("Text size")) {
+            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                TextSize.entries.forEach { size ->
+                    Row(Modifier.fillMaxWidth().clickable {
+                        TextSizeState.size = size; AppConfig.textSizeRaw = size.raw
+                    }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(T(size.label), color = c.ink, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                        if (TextSizeState.size == size) Text("✓", color = c.accent, fontSize = 16.sp)
+                    }
+                }
+                Text(T("Preview"), color = c.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                Text(T("This is how messages will look."), color = c.ink, fontSize = 16.sp)
+                Text(T("Follow Android uses your phone's font size. A custom size applies only to this app on this device."),
+                    color = c.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
             }
         }
 

@@ -17,6 +17,7 @@ object AppConfig {
     private const val KEY_LOCAL_DEV = "dcamp_use_local_dev"
     const val KEY_LANG = "dcamp_lang"
     const val KEY_THEME = "dcamp_theme"
+    const val KEY_TEXT_SIZE = "dcamp_text_size"
 
     private lateinit var prefs: SharedPreferences
 
@@ -59,6 +60,11 @@ object AppConfig {
     var themeRaw: String
         get() = if (::prefs.isInitialized) prefs.getString(KEY_THEME, "") ?: "" else ""
         set(v) { if (::prefs.isInitialized) prefs.edit().putString(KEY_THEME, v).apply() }
+
+    /** My settings → Text size (`TextSize.raw`); this device only, like iOS. */
+    var textSizeRaw: String
+        get() = if (::prefs.isInitialized) prefs.getString(KEY_TEXT_SIZE, "") ?: "" else ""
+        set(v) { if (::prefs.isInitialized) prefs.edit().putString(KEY_TEXT_SIZE, v).apply() }
 
     /** Persisted forum-filter spec (JSON), mirroring the web's dcamp_forum_filter. */
     var forumFilter: String

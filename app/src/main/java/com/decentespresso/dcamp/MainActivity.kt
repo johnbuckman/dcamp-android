@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(Unit) {
                 com.decentespresso.dcamp.ui.theme.ThemeState.mode = ThemeMode.from(AppConfig.themeRaw)
+                com.decentespresso.dcamp.ui.theme.TextSizeState.size = com.decentespresso.dcamp.ui.theme.TextSize.from(AppConfig.textSizeRaw)
                 session.start()
             }
 
