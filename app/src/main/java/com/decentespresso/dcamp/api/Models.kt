@@ -409,8 +409,11 @@ data class DMMessage(
     val mine: Int? = null,
     val streaming: Int? = null,
     val sender: Person? = null,
+    val editedAt: Int? = null,   // last edit by its sender / an admin (dm_edit); 0 = never
 ) {
     val isMine: Boolean get() = (mine ?: 0) != 0
+    val isStreaming: Boolean get() = (streaming ?: 0) != 0
+    val isEdited: Boolean get() = (editedAt ?: 0) > 0
     val html: String get() = body ?: ""
 }
 

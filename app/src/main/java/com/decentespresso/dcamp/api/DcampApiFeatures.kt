@@ -187,6 +187,14 @@ suspend fun DcampApi.chatUpdate(id: Int, bodyHTML: String) {
 
 suspend fun DcampApi.chatDelete(id: Int) { runCatching { rawData("chat_delete", mapOf("id" to id.toString())) } }
 
+/** Edit your own DM (admins: anyone's). Bot replies and a reply still streaming are refused. */
+suspend fun DcampApi.dmEdit(id: Int, bodyHTML: String) {
+    rawData("dm_edit", mapOf("id" to id.toString(), "body" to bodyHTML))
+}
+
+/** Delete a DM for everyone in the conversation (moved aside on the server, not erased). */
+suspend fun DcampApi.dmDelete(id: Int) { rawData("dm_delete", mapOf("id" to id.toString())) }
+
 // MARK: - DM participants
 
 @kotlinx.serialization.Serializable

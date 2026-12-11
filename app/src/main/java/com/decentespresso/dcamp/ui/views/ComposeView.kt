@@ -62,6 +62,7 @@ import com.decentespresso.dcamp.api.PlainText
 import com.decentespresso.dcamp.api.Services
 import com.decentespresso.dcamp.api.SessionStore
 import com.decentespresso.dcamp.api.chatUpdate
+import com.decentespresso.dcamp.api.dmEdit
 import com.decentespresso.dcamp.api.commentUpdate
 import com.decentespresso.dcamp.api.messageUpdate
 import com.decentespresso.dcamp.api.preAnswer
@@ -79,6 +80,7 @@ sealed class ComposeMode {
     data class EditThread(val message: MessageDetail) : ComposeMode()
     data class EditComment(val comment: Comment) : ComposeMode()
     data class EditChat(val line: ChatLine) : ComposeMode()
+    data class EditDM(val message: com.decentespresso.dcamp.api.DMMessage) : ComposeMode()
 }
 
 /** Full-screen composer: new thread (subject + category), reply comment, or edit. Hosts the
@@ -112,11 +114,13 @@ fun ComposeView(mode: ComposeMode, session: SessionStore.State, onPosted: (Int) 
         is ComposeMode.EditThread -> T("Edit")
         is ComposeMode.EditComment -> T("Edit comment")
         is ComposeMode.EditChat -> T("Edit message")
+        is ComposeMode.EditDM -> T("Edit message")
     }
     val editHtml = when (mode) {
         is ComposeMode.EditThread -> mode.message.html
         is ComposeMode.EditComment -> mode.comment.html
         is ComposeMode.EditChat -> mode.line.html
+        is ComposeMode.EditDM -> mode.message.html
         else -> null
     }
 
@@ -174,6 +178,7 @@ fun ComposeView(mode: ComposeMode, session: SessionStore.State, onPosted: (Int) 
                     is ComposeMode.EditThread -> { Services.api.messageUpdate(mode.message.id, mode.message.categoryId ?: 0, subject.trim(), html); onPosted(mode.message.id); onDismiss() }
                     is ComposeMode.EditComment -> { Services.api.commentUpdate(mode.comment.id, html); onPosted(mode.comment.id); onDismiss() }
                     is ComposeMode.EditChat -> { Services.api.chatUpdate(mode.line.id, html); onPosted(mode.line.id); onDismiss() }
+                    is ComposeMode.EditDM -> { Services.api.dmEdit(mode.message.id, html); onPosted(mode.message.id); onDismiss() }
                 }
             } catch (e: Exception) { error = e.message } finally { posting = false }
         }

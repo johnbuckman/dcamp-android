@@ -84,6 +84,8 @@ object UIStringCatalog {
         "Edit",
         "Edit comment",
         "Edit message",
+        "edited",
+        "Delete this message? It will be removed for everyone in this conversation.",
         "Email",
         "Email me a sample",
         "Email me summaries",

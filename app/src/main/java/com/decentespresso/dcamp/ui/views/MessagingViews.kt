@@ -5,6 +5,7 @@ import kotlinx.coroutines.launch
 import com.decentespresso.dcamp.api.dmRemove
 import com.decentespresso.dcamp.api.dmInvite
 import com.decentespresso.dcamp.api.dmArchive
+import com.decentespresso.dcamp.api.dmDelete
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.Divider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -281,7 +283,13 @@ fun DMThreadView(convoID: Int, session: SessionStore.State) {
     val listState = rememberLazyListState()
     var partMenu by remember { mutableStateOf(false) }
     var showInvite by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<DMMessage?>(null) }    // message open in the edit sheet
+    var deleting by remember { mutableStateOf<DMMessage?>(null) }   // message waiting for delete confirmation
+    val context = androidx.compose.ui.platform.LocalContext.current
 
+    // The 6 s poll reloads the whole (newest 40) window, so edits and deletes made
+    // elsewhere show up on the next tick: a deleted message is simply missing, an
+    // edited one comes back with its new body and edited_at.
     suspend fun reloadThread() { runCatching { Services.api.dmThread(convoID) }.getOrNull()?.let { thread = it } }
 
     LaunchedEffect(convoID) {
@@ -310,7 +318,8 @@ fun DMThreadView(convoID: Int, session: SessionStore.State) {
             contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(thread.messages, key = { it.id }) { m ->
-                DMBubble(m, showSender = thread.members.size > 2)
+                DMBubble(m, showSender = thread.members.size > 2, convoID = convoID, session = session,
+                    onEdit = { editing = m }, onDelete = { deleting = m })
             }
         }
         if (session.canPost) {
@@ -326,11 +335,65 @@ fun DMThreadView(convoID: Int, session: SessionStore.State) {
     if (showInvite) {
         PeopleSearchSheet(T("Invite"), onPick = { r -> Services.api.dmInvite(convoID, listOf(r.id), 30); reloadThread() }, onDismiss = { showInvite = false })
     }
+
+    editing?.let { m ->
+        ComposeView(ComposeMode.EditDM(m), session,
+            onPosted = { editing = null; scope.launch { reloadThread() } }, onDismiss = { editing = null })
+    }
+
+    deleting?.let { m ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { deleting = null },
+            text = { Text(T("Delete this message? It will be removed for everyone in this conversation.")) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    deleting = null
+                    scope.launch {
+                        val r = runCatching { Services.api.dmDelete(m.id) }
+                        if (r.isSuccess) thread = thread.copy(messages = thread.messages.filter { it.id != m.id })
+                        else {
+                            val msg = (r.exceptionOrNull() as? com.decentespresso.dcamp.api.ApiException)?.messageText ?: (r.exceptionOrNull()?.message ?: "")
+                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                        }
+                        reloadThread()
+                    }
+                }) { Text(T("Delete"), color = DcampTheme.colors.danger) }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { deleting = null }) { Text(T("Cancel")) } },
+        )
+    }
+}
+
+/** "⋯" beside a DM bubble: Copy link for everyone; Edit / Delete on your own messages
+ *  (admins: anyone's). Bot replies and a reply still streaming can't be changed. */
+@Composable
+private fun DMMenu(message: DMMessage, convoID: Int, session: SessionStore.State, onEdit: () -> Unit, onDelete: () -> Unit) {
+    val c = DcampTheme.colors
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    var open by remember { mutableStateOf(false) }
+    val canModify = session.canPost && (message.isMine || session.isAdmin) &&
+        !message.isStreaming && message.sender?.bot != true
+    Box {
+        Icon(androidx.compose.material.icons.Icons.Filled.MoreHoriz, contentDescription = "More", tint = c.muted,
+            modifier = Modifier.size(22.dp).clickable { open = true }.padding(2.dp))
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            androidx.compose.material3.DropdownMenuItem(text = { Text(T("Copy link")) }, onClick = {
+                clipboard.setText(androidx.compose.ui.text.AnnotatedString(
+                    "https://decentespresso.com/dcamp/dm/${session.me?.id ?: 0}/$convoID?m=${message.id}"))
+                open = false
+            })
+            if (canModify) {
+                androidx.compose.material3.DropdownMenuItem(text = { Text(T("Edit")) }, onClick = { open = false; onEdit() })
+                androidx.compose.material3.DropdownMenuItem(text = { Text(T("Delete"), color = c.danger) }, onClick = { open = false; onDelete() })
+            }
+        }
+    }
 }
 
 /** iMessage-style DM bubble (own = blue/right, others = grey/left). */
 @Composable
-private fun DMBubble(message: DMMessage, showSender: Boolean) {
+private fun DMBubble(message: DMMessage, showSender: Boolean, convoID: Int, session: SessionStore.State,
+                     onEdit: () -> Unit, onDelete: () -> Unit) {
     val c = DcampTheme.colors
     val router = LocalRouter.current
     val mine = message.isMine
@@ -339,7 +402,11 @@ private fun DMBubble(message: DMMessage, showSender: Boolean) {
 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Bottom) {
-        if (mine) Spacer(Modifier.widthIn(min = 44.dp))
+        if (mine) {
+            Spacer(Modifier.widthIn(min = 22.dp))
+            Box(Modifier.align(Alignment.CenterVertically)) { DMMenu(message, convoID, session, onEdit, onDelete) }
+            Spacer(Modifier.size(4.dp))
+        }
         else { Avatar(person = message.sender, size = 28.dp, onClick = openSender); Spacer(Modifier.size(8.dp)) }
 
         Column(
@@ -363,11 +430,16 @@ private fun DMBubble(message: DMMessage, showSender: Boolean) {
                 TranslatableText(original = message.html, translated = message.bodyTr,
                     textColor = if (mine) Color.White else c.ink)
             }
-            Text(com.decentespresso.dcamp.ui.theme.RelativeTime.string(message.createdAt),
+            Text(com.decentespresso.dcamp.ui.theme.RelativeTime.string(message.createdAt) +
+                    (if (message.isEdited) " · " + T("edited") else ""),
                 fontSize = 11.sp, color = if (mine) Color.White.copy(alpha = 0.75f) else c.muted)
         }
 
         if (mine) { Spacer(Modifier.size(8.dp)); Avatar(person = message.sender, size = 28.dp, onClick = openSender) }
-        else Spacer(Modifier.widthIn(min = 44.dp))
+        else {
+            Spacer(Modifier.size(4.dp))
+            Box(Modifier.align(Alignment.CenterVertically)) { DMMenu(message, convoID, session, onEdit, onDelete) }
+            Spacer(Modifier.widthIn(min = 22.dp))
+        }
     }
 }
